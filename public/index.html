@@ -4,12 +4,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
     <title>Futuristic AI Medical Platform</title>
     <link rel="stylesheet" href="/css/style.css">
     <!-- Google Fonts -->
     <link
         href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700&family=Rajdhani:wght@400;500;600;700&display=swap"
         rel="stylesheet">
+    <!-- JSDiff for Text Comparison -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsdiff/5.1.0/diff.min.js"></script>
 </head>
 
 <body>
@@ -297,6 +300,30 @@
 
             <div id="doctor-canvas-container" class="canvas-container">
                 <!-- Three.js Canvas injects here -->
+            </div>
+
+            <!-- Doctor Patient Requests Panel Removed -->
+
+            <!-- Doctor Edit Patient Request Modal -->
+            <div id="doctor-request-modal" class="modal hidden">
+                <div class="modal-content glass-panel" style="max-width: 600px; width: 90%;">
+                    <h3 class="glow-text">Verify Patient AI Analysis - <span id="req-patient-name"></span></h3>
+                    <p style="color:var(--text-muted); margin-bottom: 15px;">Case ID: <span id="req-case-id"></span> |
+                        Part: <span id="req-part-name"></span></p>
+                    <div class="form-group">
+                        <label>AI Analysis JSON (Edit directly if changes required)</label>
+                        <textarea id="req-json-editor" rows="15"
+                            style="width: 100%; font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.5); color: #00ffcc; border: 1px solid var(--neon-blue); padding: 10px;"></textarea>
+                    </div>
+                    <div class="modal-actions" style="margin-top: 20px;">
+                        <button class="btn-cancel" onclick="app.closeDoctorRequestModal()">Cancel</button>
+                        <button class="cyber-btn" onclick="app.approveDoctorRequest('agreed')"
+                            style="background: rgba(0, 255, 0, 0.2); border-color: green;">Approve As Is</button>
+                        <button class="cyber-btn" onclick="app.approveDoctorRequest('modified')"
+                            style="background: rgba(255, 165, 0, 0.2); border-color: orange;">Approve With
+                            Changes</button>
+                    </div>
+                </div>
             </div>
 
             <!-- Doctor Part Form Modal -->

@@ -129,7 +129,12 @@ const app = {
     state: {
         patient: {},
         doctor: {},
-        currentPart: ''
+        currentPart: '',
+        currentCaseId: null,
+        currentAnalysisRaw: null,
+        pollInterval: null,
+        doctorPollInterval: null,
+        currentDoctorReqId: null
     },
 
     showView: (viewId) => {
@@ -261,6 +266,72 @@ const app = {
         app.showView('doctor-anatomy');
     },
 
+    openDoctorRequestModal: (req) => {
+        app.state.currentDoctorReqId = req.id;
+        document.getElementById('req-patient-name').innerText = req.patient.name;
+        document.getElementById('req-case-id').innerText = req.id;
+        document.getElementById('req-part-name').innerText = req.bodyPart;
+
+        let jsonStr = req.analysisRaw;
+
+        // Handle object vs string safely
+        if (typeof req.analysisRaw === 'object') {
+            jsonStr = JSON.stringify(req.analysisRaw, null, 2);
+        } else if (typeof req.analysisRaw === 'string') {
+            try {
+                // Remove markdown fences if present
+                let cleanStr = req.analysisRaw.replace(/```json/g, '').replace(/```/g, '').trim();
+                const parsed = JSON.parse(cleanStr);
+                jsonStr = JSON.stringify(parsed, null, 2);
+            } catch (e) {
+                // Fallback to match if possible
+                try {
+                    const match = req.analysisRaw.match(/\{[\s\S]*\}/);
+                    if (match) {
+                        const parsed = JSON.parse(match[0]);
+                        jsonStr = JSON.stringify(parsed, null, 2);
+                    }
+                } catch (e2) { }
+            }
+        }
+
+        document.getElementById('req-json-editor').value = jsonStr;
+        document.getElementById('doctor-request-modal').classList.remove('hidden');
+    },
+
+    closeDoctorRequestModal: () => {
+        document.getElementById('doctor-request-modal').classList.add('hidden');
+        app.state.currentDoctorReqId = null;
+    },
+
+    approveDoctorRequest: async (status) => {
+        if (!app.state.currentDoctorReqId) return;
+        const modifiedAnalysis = document.getElementById('req-json-editor').value;
+        try {
+            // Verify it is still valid JSON if modified
+            if (status === 'modified') JSON.parse(modifiedAnalysis);
+        } catch (e) {
+            alert("Invalid JSON format. Please fix editing errors before approving.");
+            return;
+        }
+
+        try {
+            await fetch('/api/doctor-approve', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: app.state.currentDoctorReqId,
+                    status: status,
+                    modifiedAnalysis: modifiedAnalysis
+                })
+            });
+            app.closeDoctorRequestModal();
+            app.fetchDoctorRequests();
+        } catch (e) {
+            alert('Failed to approve request.');
+        }
+    },
+
     fetchHealthSuggestions: async () => {
         const panel = document.getElementById('health-suggestions-panel');
         const list = document.getElementById('health-suggestions-list');
@@ -271,7 +342,7 @@ const app = {
         loading.classList.remove('hidden');
 
         try {
-            const res = await fetch('http://localhost:3000/api/health-suggestions', {
+            const res = await fetch('/api/health-suggestions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(app.state.patient)
@@ -348,7 +419,7 @@ const app = {
         document.getElementById('patient-loading').classList.remove('hidden');
 
         try {
-            const res = await fetch('http://localhost:3000/api/analyze-patient', {
+            const res = await fetch('/api/analyze-patient', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -356,7 +427,15 @@ const app = {
             const data = await res.json();
 
             document.getElementById('patient-loading').classList.add('hidden');
+
+            // CRITICAL: Store the original analysis so we can diff it later if the doctor modifies it
+            app.state.currentAnalysisRaw = data.result;
+            console.log("Original analysis stored in state.");
+
             app.renderPatientResults(data.result);
+
+
+
         } catch (err) {
             console.error(err);
             document.getElementById('patient-loading').classList.add('hidden');
@@ -387,6 +466,7 @@ const app = {
         }
 
         const createCard = (title, content, extraClass = '') => {
+            if (!content || (Array.isArray(content) && content.length === 0)) return '';
             let inner = '';
             if (Array.isArray(content)) {
                 inner = `<ul>${content.map(c => `<li>${c}</li>`).join('')}</ul>`;
@@ -396,22 +476,39 @@ const app = {
             return `<div class="result-card ${extraClass}"><h4>${title}</h4>${inner}</div>`;
         };
 
+        const getVal = (obj, keys) => {
+            for (let k of keys) {
+                if (obj[k] !== undefined) return obj[k];
+            }
+            return null;
+        };
+
         const riskClass = `risk-${parsed.riskLevel ? parsed.riskLevel.trim() : 'Low'}`;
 
-        container.innerHTML += createCard('Types of Pain', parsed.typesOfPain);
-        container.innerHTML += createCard('Possible Diseases', parsed.possibleDiseases);
-        container.innerHTML += createCard('Causes of Problem', parsed.causesOfProblem);
-        container.innerHTML += createCard('Risk Level', parsed.riskLevel, riskClass);
+        container.innerHTML += createCard('Types of Pain', getVal(parsed, ['typesOfPain', 'TypesOfPain', 'types_of_pain', 'Types of Pain']));
+        container.innerHTML += createCard('Possible Diseases', getVal(parsed, ['possibleDiseases', 'PossibleDiseases', 'possible_diseases', 'Possible Diseases']));
+        container.innerHTML += createCard('Causes of Problem', getVal(parsed, ['causesOfProblem', 'CausesOfProblem', 'causes_of_problem', 'Causes of Problem', 'causes', 'Causes']));
+        container.innerHTML += createCard('Risk Level', getVal(parsed, ['riskLevel', 'RiskLevel', 'risk_level', 'Risk Level']), riskClass);
         // Add gender-specific or generic styling class if needed, but simple card covers it
-        container.innerHTML += createCard('Home Remedies', parsed.homeRemedies);
-        container.innerHTML += createCard('Food Deficiency Guidance', parsed.foodDeficiencyGuidance);
-        container.innerHTML += createCard('Medicines Guidance', parsed.medicinesGuidance);
-        container.innerHTML += createCard('Doctor Consultation', parsed.doctorConsultation);
-        container.innerHTML += createCard('Prevention Tips', parsed.preventionTips);
-        container.innerHTML += createCard('Emergency Warning Signs', parsed.emergencyWarningSigns, 'border-red');
+        container.innerHTML += createCard('Home Remedies', getVal(parsed, ['homeRemedies', 'HomeRemedies', 'home_remedies', 'Home Remedies']));
+        container.innerHTML += createCard('Food Deficiency Guidance', getVal(parsed, ['foodDeficiencyGuidance', 'FoodDeficiencyGuidance', 'food_deficiency_guidance', 'Food Deficiency Guidance', 'foodGuidance']));
+        container.innerHTML += createCard('Medicines Guidance', getVal(parsed, ['medicinesGuidance', 'MedicinesGuidance', 'medicines_guidance', 'Medicines Guidance', 'medicineGuidance']));
+        container.innerHTML += createCard('Doctor Consultation', getVal(parsed, ['doctorConsultation', 'DoctorConsultation', 'doctor_consultation', 'Doctor Consultation']));
+        container.innerHTML += createCard('Prevention Tips', getVal(parsed, ['preventionTips', 'PreventionTips', 'prevention_tips', 'Prevention Tips']));
+        container.innerHTML += createCard('Emergency Warning Signs', getVal(parsed, ['emergencyWarningSigns', 'EmergencyWarningSigns', 'emergency_warning_signs', 'Emergency Warning Signs']), 'border-red');
 
-        // Append close btn and voice assistant btn
+        // Save raw analysis and case id
+        app.state.currentAnalysisRaw = resultString;
+        app.state.currentCaseId = null; // reset for new analysis
+        if (app.state.pollInterval) clearInterval(app.state.pollInterval);
+
+        // Append close btn, voice assistant btn, and send to doctor btn
         container.innerHTML += `
+            <div style="text-align: center; margin-top: 15px; margin-bottom: 15px;">
+                <button id="send-doc-btn" class="cyber-btn" onclick="app.sendToDoctor()" style="background: rgba(255, 165, 0, 0.2); border-color: orange; width: 100%;">
+                    SEND TO DOCTOR VERIFICATION
+                </button>
+            </div>
             <div class="modal-actions" style="justify-content:center; gap: 10px; margin-top: 20px;">
                 <button id="voice-assistant-btn" class="cyber-btn" onclick="VoiceAssistant.toggle()" style="background: rgba(0, 150, 255, 0.2); border-color: #0096ff;">
                     <span style="margin-right:8px;">🔊</span> Read Analysis
@@ -420,7 +517,270 @@ const app = {
             </div>
         `;
 
-        // Initialize voice assistant with the new content
+        VoiceAssistant.init('patient-results');
+    },
+
+    sendToDoctor: async () => {
+        const btn = document.getElementById('send-doc-btn');
+        if (btn) {
+            btn.innerText = 'Pending...';
+            btn.disabled = true;
+            btn.style.opacity = '0.7';
+            // Instantly change color to indicate pending state
+            btn.style.background = 'rgba(255, 255, 0, 0.2)';
+            btn.style.borderColor = 'yellow';
+            btn.style.color = 'yellow';
+        }
+        try {
+            // Attempt to parse AI data simply to save to DB
+            let parsed = {};
+            try {
+                const jsonStr = app.state.currentAnalysisRaw.match(/\{[\s\S]*\}/)[0];
+                parsed = JSON.parse(jsonStr);
+            } catch (e) {
+                console.log("Failed to parse JSON for saving to DB");
+            }
+
+            // Basic mapping for streams
+            let stream = 'General';
+            const part = (app.state.currentPart || '').toLowerCase();
+            if (part.includes('knee') || part.includes('shoulder') || part.includes('bone') || part.includes('ankle') || part.includes('wrist') || part.includes('spine')) {
+                stream = 'Orthopedic';
+            } else if (part.includes('brain') || part.includes('head') || part.includes('nerve')) {
+                stream = 'Neurology';
+            } else if (part.includes('heart') || part.includes('vein')) {
+                stream = 'Cardiology';
+            }
+
+            const intensity = document.getElementById('pain-intensity')?.value || 'Normal';
+            let severityNum = 2;
+            if (intensity === 'Normal') severityNum = 5;
+            if (intensity === 'High') severityNum = 8;
+
+            const duration = document.getElementById('pain-duration')?.value || '0';
+            const activity = document.getElementById('pain-activity')?.value || 'None';
+            const swelling = document.getElementById('pain-swelling')?.value || 'None';
+            const injury = document.getElementById('pain-injury')?.value || 'None';
+            const symptoms = document.getElementById('pain-symptoms')?.value || 'None';
+
+            const res = await fetch('/api/create-case', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    meshName: app.state.currentPart,
+                    anatomicalRegion: app.state.currentPart,
+                    painLevel: severityNum,
+                    painType: 'Patient Analysis Report',
+                    duration: duration + ' days',
+                    notes: `Patient: ${app.state.patient?.name}. Activity: ${activity}. Swelling: ${swelling}. Prev Injury: ${injury}. Other: ${symptoms}`,
+                    aiAnalysis: parsed,
+                    riskLevel: parsed.riskLevel || 'Low',
+                    suggestedStream: stream
+                })
+            });
+
+            const data = await res.json();
+            if (data && data.data && (data.data._id || data.data.id)) {
+                app.state.currentCaseId = data.data._id || data.data.id;
+            } else {
+                console.warn('create-case response missing data._id:', data);
+                app.state.currentCaseId = null;
+            }
+
+            if (app.state.currentCaseId) {
+                app.state.pollInterval = setInterval(app.pollDoctorStatus, 3000);
+            }
+        } catch (e) {
+            console.error(e);
+            if (btn) {
+                btn.innerText = 'SEND TO DOCTOR VERIFICATION';
+                btn.disabled = false;
+                btn.style.opacity = '1';
+                btn.style.background = 'rgba(255, 165, 0, 0.2)';
+                btn.style.borderColor = 'orange';
+                btn.style.color = '';
+            }
+        }
+    },
+
+    pollDoctorStatus: async () => {
+        if (!app.state.currentCaseId) return;
+        try {
+            const res = await fetch('/api/patient-status/' + app.state.currentCaseId);
+            const data = await res.json();
+
+            if (data.status === 'agreed' || data.status === 'modified') {
+                console.log(`Doctor ${data.status} with analysis`);
+                clearInterval(app.state.pollInterval);
+
+                // Render the results/diff with whatever data the doctor provided
+                app.renderPatientResultsDiff(app.state.currentAnalysisRaw, data.modifiedAnalysis || app.state.currentAnalysisRaw);
+
+                const btn = document.getElementById('send-doc-btn');
+                if (btn) {
+                    btn.innerText = 'Doctor Verified ✅';
+                    btn.style.background = 'rgba(0, 255, 0, 0.4)';
+                    btn.style.borderColor = '#00ff00';
+                    btn.style.color = '#ffffff';
+                }
+            } else if (data.status === 'rejected') {
+                clearInterval(app.state.pollInterval);
+                const btn = document.getElementById('send-doc-btn');
+                if (btn) {
+                    btn.innerText = 'Analysis Rejected ❌';
+                    btn.style.background = 'rgba(255, 0, 0, 0.3)';
+                    btn.style.borderColor = 'red';
+                }
+                alert("The doctor has rejected this analysis request.");
+            }
+        } catch (e) {
+            console.error("Polling error:", e);
+        }
+    },
+
+    renderPatientResultsDiff: (originalStr, modifiedStr) => {
+        console.log("Rendering result diff...");
+        let origObj = {}, modObj = {};
+
+        // Parse original (usually a string from Gemini)
+        try {
+            if (typeof originalStr === 'object' && originalStr !== null) {
+                origObj = originalStr;
+            } else if (typeof originalStr === 'string') {
+                let cleanStr = originalStr.replace(/```json/g, '').replace(/```/g, '').trim();
+                const match = cleanStr.match(/\{[\s\S]*\}/);
+                origObj = JSON.parse(match ? match[0] : cleanStr);
+            }
+        } catch (e) {
+            console.warn("Could not parse original analysis for diff", e);
+            origObj = { raw: originalStr };
+        }
+
+        // Parse modified (usually an object from MongoDB)
+        try {
+            if (typeof modifiedStr === 'object' && modifiedStr !== null) {
+                modObj = modifiedStr;
+            } else if (typeof modifiedStr === 'string') {
+                let cleanStr = modifiedStr.replace(/```json/g, '').replace(/```/g, '').trim();
+                const match = cleanStr.match(/\{[\s\S]*\}/);
+                modObj = JSON.parse(match ? match[0] : cleanStr);
+            }
+        } catch (e) {
+            console.warn("Could not parse modified analysis for diff", e);
+            modObj = { raw: modifiedStr };
+        }
+
+        const container = document.getElementById('patient-results');
+        if (!container) return;
+
+        container.classList.remove('hidden');
+        container.innerHTML = '<h3 style="text-align:center; color: var(--success); text-shadow: 0 0 10px var(--success); margin-bottom:15px; font-family:Orbitron;">DOCTOR VERIFIED INSIGHTS</h3>';
+
+        if (modObj.doctorNotes) {
+            container.innerHTML += `
+                <div class="result-card" style="border-left: 4px solid var(--neon-blue); background: rgba(0, 243, 255, 0.05);">
+                    <h4 style="color: var(--neon-blue)">Doctor's Clinical Note</h4>
+                    <p style="font-style: italic;">"${modObj.doctorNotes}"</p>
+                </div>
+            `;
+        }
+
+        const getDiffHTML = (oldText, newText) => {
+            if (!oldText) oldText = '';
+            if (!newText) newText = '';
+            if (typeof oldText !== 'string') oldText = JSON.stringify(oldText);
+            if (typeof newText !== 'string') newText = JSON.stringify(newText);
+
+            if (!window.Diff) return newText; // Fallback if jsdiff not loaded
+
+            const diff = window.Diff.diffWords(oldText, newText);
+            let html = '';
+            diff.forEach(part => {
+                if (part.added) {
+                    html += `<ins style="color: #00ff00; text-decoration: none; font-weight: bold; text-shadow: 0 0 5px #00ff00;">${part.value}</ins>`;
+                } else if (part.removed) {
+                    html += `<del style="color: #ff3333; opacity: 0.7;">${part.value}</del>`;
+                } else {
+                    html += part.value;
+                }
+            });
+            return html;
+        };
+
+        const getVal = (obj, keys) => {
+            for (let k of keys) {
+                if (obj[k] !== undefined) return obj[k];
+            }
+            return null;
+        };
+
+        const createDiffCard = (title, keys, extraClass = '') => {
+            let oldVal = getVal(origObj, keys);
+            let newVal = getVal(modObj, keys);
+
+            if (!oldVal && !newVal) return '';
+
+            if (Array.isArray(oldVal)) oldVal = oldVal.join(', ');
+            if (Array.isArray(newVal)) newVal = newVal.join(', ');
+
+            const htmlContent = getDiffHTML(oldVal || '', newVal || '');
+            return `<div class="result-card ${extraClass}"><h4>${title}</h4><p>${htmlContent}</p></div>`;
+        };
+
+        const processedKeys = new Set();
+        const mainKeys = [
+            { title: 'Types of Pain', keys: ['typesOfPain', 'TypesOfPain', 'types_of_pain', 'Types of Pain'] },
+            { title: 'Possible Diseases', keys: ['possibleDiseases', 'PossibleDiseases', 'possible_diseases', 'Possible Diseases'] },
+            { title: 'Causes of Problem', keys: ['causesOfProblem', 'CausesOfProblem', 'causes_of_problem', 'Causes of Problem', 'causes', 'Causes'] },
+            { title: 'Risk Level', keys: ['riskLevel', 'RiskLevel', 'risk_level', 'Risk Level'], special: 'risk' },
+            { title: 'Home Remedies', keys: ['homeRemedies', 'HomeRemedies', 'home_remedies', 'Home Remedies'] },
+            { title: 'Food Deficiency Guidance', keys: ['foodDeficiencyGuidance', 'FoodDeficiencyGuidance', 'food_deficiency_guidance', 'Food Deficiency Guidance', 'foodGuidance'] },
+            { title: 'Medicines Guidance', keys: ['medicinesGuidance', 'MedicinesGuidance', 'medicines_guidance', 'Medicines Guidance', 'medicineGuidance'] },
+            { title: 'Doctor Consultation', keys: ['doctorConsultation', 'DoctorConsultation', 'doctor_consultation', 'Doctor Consultation'] },
+            { title: 'Prevention Tips', keys: ['preventionTips', 'PreventionTips', 'prevention_tips', 'Prevention Tips'] },
+            { title: 'Emergency Warning Signs', keys: ['emergencyWarningSigns', 'EmergencyWarningSigns', 'emergency_warning_signs', 'Emergency Warning Signs'], special: 'emergency' }
+        ];
+
+        if (origObj.raw && modObj.raw) {
+            container.innerHTML += `<div class="result-card"><p>${getDiffHTML(origObj.raw, modObj.raw).replace(/\n/g, '<br>')}</p></div>`;
+        } else {
+            // Render main keys first
+            mainKeys.forEach(m => {
+                const card = createDiffCard(m.title, m.keys, m.special === 'risk' ? `risk-${(getVal(modObj, m.keys) || 'Low').trim()}` : (m.special === 'emergency' ? 'border-red' : ''));
+                if (card) {
+                    container.innerHTML += card;
+                    m.keys.forEach(k => processedKeys.add(k));
+                }
+            });
+
+            // Catch any extra keys the doctor might have added or that we missed
+            Object.keys(modObj).forEach(k => {
+                if (!processedKeys.has(k) && k !== 'doctorNotes' && k !== 'raw') {
+                    let newVal = modObj[k];
+                    let oldVal = getVal(origObj, [k]);
+
+                    if (Array.isArray(newVal)) newVal = newVal.join(', ');
+                    if (Array.isArray(oldVal)) oldVal = oldVal.join(', ');
+
+                    container.innerHTML += `<div class="result-card"><h4>${k.charAt(0).toUpperCase() + k.slice(1)}</h4><p>${getDiffHTML(oldVal || '', newVal || '')}</p></div>`;
+                }
+            });
+        }
+
+        container.innerHTML += `
+            <div style="text-align: center; margin-top: 15px; margin-bottom: 15px;">
+                <button id="send-doc-btn" class="cyber-btn" disabled style="background: rgba(0, 255, 0, 0.2); border-color: green; width: 100%; opacity: 1;">
+                    Doctor Agreed & Modified ✅
+                </button>
+            </div>
+            <div class="modal-actions" style="justify-content:center; gap: 10px; margin-top: 20px;">
+                <button id="voice-assistant-btn" class="cyber-btn" onclick="VoiceAssistant.toggle()" style="background: rgba(0, 150, 255, 0.2); border-color: #0096ff;">
+                    <span style="margin-right:8px;">🔊</span> Read Analysis
+                </button>
+                <button class="cyber-btn" onclick="app.closePainModal()">Close Analysis</button>
+            </div>
+        `;
+
         VoiceAssistant.init('patient-results');
     },
 

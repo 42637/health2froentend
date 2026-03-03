@@ -1,0 +1,73 @@
+﻿[dotenv@17.3.1] injecting env (1) from .env -- tip: ΓÜí∩╕Å secrets for agents: https://dotenvx.com/as2
+Testing model: gemini-2.0-flash with API version: v1beta...
+node : Error with gemini-2.0-flash 
+(v1beta): 429 - 
+{"code":429,"message":"You exceeded 
+your current quota, please check 
+your plan and billing details. For 
+more information on this error, 
+head to: https://ai.google.dev/gemin
+i-api/docs/rate-limits. To monitor 
+your current usage, head to: 
+https://ai.dev/rate-limit. \n* 
+Quota exceeded for metric: generativ
+elanguage.googleapis.com/generate_co
+ntent_free_tier_requests, limit: 0, 
+model: gemini-2.0-flash\n* Quota 
+exceeded for metric: generativelangu
+age.googleapis.com/generate_content_
+free_tier_requests, limit: 0, 
+model: gemini-2.0-flash\n* Quota 
+exceeded for metric: generativelangu
+age.googleapis.com/generate_content_
+free_tier_input_token_count, limit: 
+0, model: gemini-2.0-flash\nPlease 
+retry in 5.596649221s.","status":"RE
+SOURCE_EXHAUSTED","details":[{"@type
+":"type.googleapis.com/google.rpc.He
+lp","links":[{"description":"Learn 
+more about Gemini API quotas","url":
+"https://ai.google.dev/gemini-api/do
+cs/rate-limits"}]},{"@type":"type.go
+ogleapis.com/google.rpc.QuotaFailure
+","violations":[{"quotaMetric":"gene
+rativelanguage.googleapis.com/genera
+te_content_free_tier_requests","quot
+aId":"GenerateRequestsPerDayPerProje
+ctPerModel-FreeTier","quotaDimension
+s":{"location":"global","model":"gem
+ini-2.0-flash"}},{"quotaMetric":"gen
+erativelanguage.googleapis.com/gener
+ate_content_free_tier_requests","quo
+taId":"GenerateRequestsPerMinutePerP
+rojectPerModel-FreeTier","quotaDimen
+sions":{"model":"gemini-2.0-flash","
+location":"global"}},{"quotaMetric":
+"generativelanguage.googleapis.com/g
+enerate_content_free_tier_input_toke
+n_count","quotaId":"GenerateContentI
+nputTokensPerModelPerMinute-FreeTier
+","quotaDimensions":{"model":"gemini
+-2.0-flash","location":"global"}}]},
+{"@type":"type.googleapis.com/google
+.rpc.RetryInfo","retryDelay":"5s"}]}
+At line:1 char:1
++ node test_gemini_v2.js > 
+test_new_key_v2_output.txt 2>&1
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSp 
+   ecified: (Error with gemi...yDe  
+  lay":"5s"}]}:String) [], Remote   
+ Exception
+    + FullyQualifiedErrorId : Nativ 
+   eCommandError
+ 
+Testing model: gemini-flash-lite-latest with API version: v1beta...
+Error with gemini-flash-lite-latest 
+(v1beta): 503 - 
+{"code":503,"message":"This model 
+is currently experiencing high 
+demand. Spikes in demand are 
+usually temporary. Please try again 
+later.","status":"UNAVAILABLE"}

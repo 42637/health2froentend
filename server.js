@@ -32,6 +32,43 @@ app.post('/api/debug', (req, res) => {
     res.sendStatus(200);
 });
 
+// Doctor Verification In-Memory DB
+let pendingRequests = [];
+let requestCounter = 1;
+
+app.post('/api/send-to-doctor', (req, res) => {
+    const caseData = req.body;
+    caseData.id = requestCounter++;
+    caseData.status = 'pending';
+    pendingRequests.push(caseData);
+    res.json({ success: true, id: caseData.id });
+});
+
+app.get('/api/doctor-requests', (req, res) => {
+    res.json(pendingRequests);
+});
+
+app.post('/api/doctor-approve', (req, res) => {
+    const { id, modifiedAnalysis, status } = req.body;
+    const reqIndex = pendingRequests.findIndex(r => r.id === parseInt(id));
+    if (reqIndex !== -1) {
+        pendingRequests[reqIndex].status = status;
+        if (modifiedAnalysis) {
+            pendingRequests[reqIndex].modifiedAnalysis = modifiedAnalysis;
+        }
+        res.json({ success: true });
+    } else {
+        res.status(404).json({ error: 'Request not found' });
+    }
+});
+
+app.get('/api/patient-status/:caseId', (req, res) => {
+    const r = pendingRequests.find(r => r.id === parseInt(req.params.caseId));
+    if (r) res.json(r);
+    else res.status(404).json({ error: 'not found' });
+});
+
+
 // Perplexity AI Endpoint: Patient Analysis
 app.post('/api/analyze-patient', async (req, res) => {
     try {
@@ -67,7 +104,7 @@ Please provide a structured response, preferably as valid JSON with the followin
   "emergencyWarningSigns": ["sign 1", "sign 2"]
 }`;
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${process.env.GEMINI_API_KEY}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -118,7 +155,7 @@ Please provide a structured response, preferably as valid JSON with the followin
   "clinicalRelevance": "Clinical relevance explanation",
   "diagnosticMethods": ["method 1", "method 2"]
 }`;
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${process.env.GEMINI_API_KEY}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -167,7 +204,7 @@ STRICT INSTRUCTION: You MUST return exactly 5 health suggestions/insights based 
 Provide the output strictly as a valid JSON array of exactly 5 strings:
 ["Point 1", "Point 2", "Point 3", "Point 4", "Point 5"]`;
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${process.env.GEMINI_API_KEY}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
